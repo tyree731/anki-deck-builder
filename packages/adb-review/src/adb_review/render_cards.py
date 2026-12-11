@@ -3,11 +3,13 @@ question side on the left, the revealed answer side on the right, at tablet widt
 
 Also writes:
   index.json        one row per card: n, card_id ("<key>:<ord>"), deck, note type,
-                    plain question/answer text, media used (+ content hashes), page file
+                    plain question/answer text, a hash of the rendered HTML and CSS, media used
+                    (+ content hashes), page file
   mechanical.json   findings (adb_core/schemas/findings.schema.json) for problems a script
                     can see: empty fronts, cloze blanks missing, hidden answer visible
                     elsewhere on the front, raw markup showing
-  changed.txt       (with --previous) card_ids that are new or whose text or media changed
+  changed.txt       (with --previous) card_ids that are new or whose rendered HTML, CSS or
+                    media changed
 
 """
 
@@ -57,6 +59,45 @@ def phrase_in(phrase: str, text: str) -> bool:
     if len(phrase) < 3:
         return False
     return re.search(rf"(?<![\w-]){re.escape(phrase)}(?![\w-])", text.lower()) is not None
+
+
+def render_sha(css: str, q: str, a: str) -> str:
+    """Hash of everything that decides how a card looks: its CSS and both rendered sides.
+
+    Plain text misses markup-only edits (a style attribute, bold, a line break), so change
+    detection compares this instead.
+
+    Args:
+        css: The note type's CSS.
+        q: Rendered question HTML.
+        a: Rendered answer HTML.
+
+    Returns:
+        A short hex digest.
+    """
+    h = hashlib.sha256()
+    for part in (css, q, a):
+        h.update(part.encode("utf-8"))
+        h.update(b"\0")
+    return h.hexdigest()[:16]
+
+
+def is_changed(old: dict | None, new: dict) -> bool:
+    """Whether a card differs from its row in the previous round's index.
+
+    Args:
+        old: The previous round's index row, or None for a new card.
+        new: This round's index row.
+
+    Returns:
+        True when the card is new or its rendering or media changed. Rows from rounds
+        rendered before render_sha existed fall back to comparing plain text.
+    """
+    if old is None or old["media_sha"] != new["media_sha"]:
+        return True
+    if "render_sha" in old:
+        return old["render_sha"] != new["render_sha"]
+    return (old["question"], old["answer"]) != (new["question"], new["answer"])
 
 
 def page_html(css: str, q: str, a: str, label: str, width: int, img_max_h: int) -> str:
@@ -142,6 +183,7 @@ def render(apkg: Path, out_dir: Path, rnd: int, previous: Path | None = None) ->
                         "notetype": notetype,
                         "question": qt,
                         "answer": at,
+                        "render_sha": render_sha(out.css, q, a),
                         "media": media,
                         "media_sha": {m: hashes.get(m) for m in media},
                         "page": f"{fname}.png",
@@ -184,13 +226,7 @@ def render(apkg: Path, out_dir: Path, rnd: int, previous: Path | None = None) ->
     changed = None
     if previous is not None:
         old = {r["card_id"]: r for r in read_json(previous)}
-        changed = [
-            r["card_id"]
-            for r in index
-            if r["card_id"] not in old
-            or (old[r["card_id"]]["question"], old[r["card_id"]]["answer"], old[r["card_id"]]["media_sha"])
-            != (r["question"], r["answer"], r["media_sha"])
-        ]
+        changed = [r["card_id"] for r in index if is_changed(old.get(r["card_id"]), r)]
         (out_dir / "changed.txt").write_text("".join(c + "\n" for c in changed), encoding="utf-8")
     return {"cards": len(index), "mechanical_issues": len(issues), "changed": changed}
 

@@ -98,9 +98,9 @@ adb make-deck "<RUN_DIR>"
 adb refine render "<RUN_DIR>" --round N
 ```
 
-`changed.txt` lists the cards whose text or images changed since the last round, which
-includes new cards. Only those are screenshotted and packed into
-`sheets/changed_NN.jpg`.
+`changed.txt` lists the cards whose rendered HTML, styling or images changed since the
+last round, which includes new cards. A markup-only fix (a style attribute, bold, a line
+break) counts. Only those cards are screenshotted and packed into `sheets/changed_NN.jpg`.
 
 **2. View every sheet yourself,** with Read on each `sheets/changed_NN.jpg`. For every
 changed card ask:

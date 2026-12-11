@@ -1,8 +1,8 @@
 """Refine-phase rounds: render and screenshot every card, then prove that every card
 in the round's review set was looked at and that every finding got a decision.
 
-A round's review set is every card in round 1 and only the changed cards
-(new, or different text or media) in later rounds. Signoff is tied to the exact
+A round's review set is every card in round 1 and only the changed cards (new, or
+different rendered HTML, CSS or media) in later rounds. Signoff is tied to the exact
 deck bytes: if build/deck.apkg changes after signoff, the Refine gate fails again.
 
 `adb refine --help` lists the commands.

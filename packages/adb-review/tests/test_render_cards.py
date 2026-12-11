@@ -30,6 +30,33 @@ def test_page_html_escapes_label_but_not_card_html_or_css():
     assert "#1 | k:1 | A &amp; B" in page and ".side { width:820px;" in page
 
 
+def test_render_sha_sees_markup_and_css_changes():
+    """test_render_sha_sees_markup_and_css_changes: a style attribute or a CSS edit changes the hash even when the
+    visible text is the same; identical input hashes the same."""
+    base = render_cards.render_sha(".x{}", "<b>-amos</b>", "A")
+    assert base == render_cards.render_sha(".x{}", "<b>-amos</b>", "A")
+    assert base != render_cards.render_sha(".x{}", '<b style="white-space:nowrap">-amos</b>', "A")
+    assert base != render_cards.render_sha(".y{}", "<b>-amos</b>", "A")
+
+
+def test_render_sha_keeps_fields_apart():
+    """test_render_sha_keeps_fields_apart: moving text between question and answer changes the hash."""
+    assert render_cards.render_sha("", "ab", "c") != render_cards.render_sha("", "a", "bc")
+
+
+def test_is_changed_uses_render_sha_then_falls_back_to_text():
+    """test_is_changed_uses_render_sha_then_falls_back_to_text: rows with render_sha compare it, older rows
+    without it compare plain text, and new cards or changed media always count."""
+    new = {"question": "Q", "answer": "A", "media_sha": {}, "render_sha": "2"}
+    assert render_cards.is_changed(None, new)
+    assert render_cards.is_changed({**new, "render_sha": "1"}, new)
+    assert not render_cards.is_changed(dict(new), new)
+    assert render_cards.is_changed({**new, "media_sha": {"f.jpg": "x"}}, new)
+    legacy = {"question": "Q", "answer": "A", "media_sha": {}}
+    assert not render_cards.is_changed(legacy, new)
+    assert render_cards.is_changed({**legacy, "answer": "B"}, new)
+
+
 @pytest.mark.integration
 def test_render_writes_pages_index_and_clean_mechanical(built_run_dir: Path, tmp_path: Path):
     """test_render_writes_pages_index_and_clean_mechanical: one page and index row per card; a clean deck has
@@ -67,3 +94,33 @@ def test_render_lists_changed_cards_against_previous_round(built_run_dir: Path, 
     )
     assert info["changed"] == ["nt_cell:1"]
     assert (tmp_path / "r2" / "changed.txt").read_text() == "nt_cell:1\n"
+
+
+@pytest.mark.integration
+def test_render_lists_markup_only_change(built_run_dir: Path, tmp_path: Path):
+    """test_render_lists_markup_only_change: a fix that only adds a style attribute, with the same visible text,
+    is still listed as changed."""
+    render_cards.render(built_run_dir / "build" / "deck.apkg", tmp_path / "r1", 1)
+    edited = [dict(c) for c in NOTES_CARDS]
+    edited[0]["back"] = f'<span style="white-space:nowrap">{edited[0]["back"]}</span>'
+    write_json(built_run_dir / "cards" / "S01.json", edited)
+    assert make_deck.make(built_run_dir) == 0
+    info = render_cards.render(
+        built_run_dir / "build" / "deck.apkg", tmp_path / "r2", 2, tmp_path / "r1" / "index.json"
+    )
+    old = {r["card_id"]: r for r in json.loads((tmp_path / "r1" / "index.json").read_text())}
+    new = {r["card_id"]: r for r in json.loads((tmp_path / "r2" / "index.json").read_text())}
+    assert old["nt_cell:1"]["answer"] == new["nt_cell:1"]["answer"]
+    assert info["changed"] == ["nt_cell:1"]
+
+
+@pytest.mark.integration
+def test_render_lists_nothing_after_unchanged_rebuild(built_run_dir: Path, tmp_path: Path):
+    """test_render_lists_nothing_after_unchanged_rebuild: rebuilding the same cards gives the same render_sha for
+    every card, so nothing is listed."""
+    render_cards.render(built_run_dir / "build" / "deck.apkg", tmp_path / "r1", 1)
+    assert make_deck.make(built_run_dir) == 0
+    info = render_cards.render(
+        built_run_dir / "build" / "deck.apkg", tmp_path / "r2", 2, tmp_path / "r1" / "index.json"
+    )
+    assert info["changed"] == []
